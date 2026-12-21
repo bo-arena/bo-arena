@@ -43,7 +43,6 @@ PROBLEM_METADATA: dict[str, ProblemMetadata] = {
             lower_bounds=np.zeros(12),
             upper_bounds=np.ones(12),
         ),
-        stochastic=True,
     ),
     "robotpushing": ProblemMetadata(
         input_dim=14,
