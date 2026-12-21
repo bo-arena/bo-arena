@@ -36,7 +36,7 @@ The core loop is in `bo_arena/arena.py` (`Arena` class). It orchestrates the ask
 
 New agents must be registered in `bo_arena/agents/registry.py`.
 
-**Problems** (`bo_arena/problems/`) implement the `Problem` ABC with `evaluate_points()`. `BencherProblem` wraps real-world problems from the external Bencher service. Available problems (rover, mopta08, lasso-dna, svm, mujoco-ant, mujoco-humanoid) are defined in `problem.py` metadata. All problems use the **maximization convention** (following BoTorch).
+**Problems** (`bo_arena/problems/`) implement the `Problem` ABC with `evaluate_points()`. `BencherProblem` wraps real-world problems from the external Bencher service. It fetches each problem's metadata from the running Bencher server and combines it with the default evaluation budgets in `BENCHER_RUN_DEFAULTS` (`metadata.py`). Problems without an entry there can still be run by specifying the budget explicitly. All problems use the **maximization convention** (following BoTorch).
 
 **Seed management** (`bo_arena/utils/miscellaneous.py`) uses NumPy's `SeedSequence.spawn()` for hierarchical deterministic seeding. `seed_everything()` seeds random, numpy, torch, and CUDA. Each component (initial data generation, each ask/tell call) gets its own derived seed.
 

@@ -159,6 +159,13 @@ def main() -> None:  # ruff: ignore[too-many-statements]
         if args.n_total_evaluations is not None
         else metadata.default_n_total_evaluations
     )
+    # Arena checks this too, but only after the results directory has been set up.
+    if n_init is None or n_tot is None:
+        msg = (
+            f"Problem '{args.problem}' has no default budget, so both --n-init and "
+            "--n-evals must be specified."
+        )
+        raise ValueError(msg)
 
     agent_class = AGENTS[args.agent]
     dtype = torch.float32 if args.dtype == "float32" else torch.float64
@@ -213,6 +220,8 @@ def main() -> None:  # ruff: ignore[too-many-statements]
     config = {
         "problem": problem_name,
         "agent": agent_name,
+        "input_dim": input_dim,
+        "stochastic": metadata.stochastic,
         "n_initial_points": n_init,
         "n_total_evaluations": n_tot,
         "batch_size": args.batch_size,

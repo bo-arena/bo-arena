@@ -2,7 +2,10 @@ r"""Build CSV tables from raw ``*_ys.npy`` results for Harvard Dataverse.
 
 Reads ``{problem}/{agent}/seed_{SEED}_ys.npy`` files (nested ``batch_{N}``
 directories are ignored) and writes ``results.csv`` (one row per evaluation),
-``problems.csv`` (one row per problem) into ``--out-dir``.
+``problems.csv`` (one row per problem) into ``--out-dir``. The dimensionality and
+stochasticity of Bencher problems are read from the ``seed_{SEED}_config.json`` files
+saved next to the results. Results from v1.0.0 lack these fields, so use this script at
+tag ``v1.0.0`` for those.
 
 Usage:
     # Build the dataset, keeping only the problems and agents of interest:
@@ -13,17 +16,20 @@ Usage:
         --agents "random,turbo,saasbo,bounce,vanilla_bo,linear_bo,ibnn_depth_3"
 
     # Merge results into an existing table. Rows for any new problems are
-    # added to the problems table so that it still covers every result.
+    # copied from the new problems table, so that the existing one still covers
+    # every result.
     uv run python scripts/build_results_tables.py append \
         --existing dataverse/results.csv \
         --new new_results.csv \
         --out dataverse/results.csv \
-        --problems-table dataverse/problems.csv
+        --problems-table dataverse/problems.csv \
+        --new-problems-table new_problems.csv
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -31,9 +37,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from bo_arena.problems.metadata import PROBLEM_METADATA, SYNTHETIC_PROBLEM_METADATA
+from bo_arena.problems.metadata import (
+    BENCHER_RUN_DEFAULTS,
+    SYNTHETIC_PROBLEM_METADATA,
+)
 
-ALL_PROBLEM_METADATA = {**PROBLEM_METADATA, **SYNTHETIC_PROBLEM_METADATA}
+RUN_DEFAULTS = {**BENCHER_RUN_DEFAULTS, **SYNTHETIC_PROBLEM_METADATA}
 SEED_FILE_RE = re.compile(r"^seed_(\d+)_ys\.npy$")
 
 RUN_KEY = ["problem", "agent", "seed"]
@@ -63,6 +72,37 @@ def _comma_separated_set(value: str) -> set[str]:
     return {token.strip() for token in value.split(",") if token.strip()}
 
 
+def _find_run_files(
+    results_root: Path,
+    *,
+    problems: set[str] | None = None,
+    agents: set[str] | None = None,
+) -> list[tuple[str, str, int, Path]]:
+    """Find the results files directly inside ``{problem}/{agent}/``.
+
+    Args:
+        results_root: Directory containing
+            ``{problem}/{agent}/seed_{SEED}_ys.npy`` files.
+        problems: If given, keep only these problems.
+        agents: If given, keep only these agents.
+
+    Returns:
+        A list of ``(problem, agent, seed, path)`` tuples, sorted by path.
+    """
+    runs: list[tuple[str, str, int, Path]] = []
+    for path in sorted(results_root.glob("*/*/seed_*_ys.npy")):
+        match = SEED_FILE_RE.match(path.name)
+        if match is None:
+            continue
+        problem, agent = path.relative_to(results_root).parts[:2]
+        if problems is not None and problem not in problems:
+            continue
+        if agents is not None and agent not in agents:
+            continue
+        runs.append((problem, agent, int(match.group(1)), path))
+    return runs
+
+
 def results_tree_to_dataframe(
     results_root: Path,
     *,
@@ -83,21 +123,15 @@ def results_tree_to_dataframe(
         A DataFrame with the columns of :data:`RESULTS_COLUMNS`.
     """
     frames: list[pd.DataFrame] = []
-    for path in sorted(results_root.glob("*/*/seed_*_ys.npy")):
-        match = SEED_FILE_RE.match(path.name)
-        if match is None:
-            continue
-        problem, agent = path.relative_to(results_root).parts[:2]
-        if problems is not None and problem not in problems:
-            continue
-        if agents is not None and agent not in agents:
-            continue
+    for problem, agent, seed, path in _find_run_files(
+        results_root, problems=problems, agents=agents
+    ):
         ys = np.load(path).astype(np.float64).ravel()
         frames.append(
             pd.DataFrame({
                 "problem": problem,
                 "agent": agent,
-                "seed": np.int64(match.group(1)),
+                "seed": np.int64(seed),
                 "iteration": np.arange(ys.shape[0], dtype=np.int32),
                 "y": ys,
             })
@@ -111,52 +145,121 @@ def results_tree_to_dataframe(
     return pd.concat(frames, ignore_index=True)[list(RESULTS_COLUMNS)]
 
 
-def problem_metadata_to_dataframe(problems: list[str]) -> pd.DataFrame:
-    """Build the per-problem metadata table for the given problems.
+def _read_problem_properties(config_paths: list[Path]) -> tuple[int, bool]:
+    """Read a Bencher problem's dimensionality and stochasticity from its run configs.
+
+    Args:
+        config_paths: Config files of all runs on the problem.
+
+    Returns:
+        The input dimensionality, and whether the problem is stochastic.
 
     Raises:
-        ValueError: If any problem has no entry in the problem metadata.
+        ValueError: If a config lacks these fields, or if the runs disagree (e.g.
+            because they used different versions of Bencher).
     """
-    unknown = sorted(set(problems) - ALL_PROBLEM_METADATA.keys())
+    properties: dict[tuple[int, bool], Path] = {}
+    for path in config_paths:
+        config = json.loads(path.read_text(encoding="utf-8"))
+        if "input_dim" not in config or "stochastic" not in config:
+            msg = (
+                f"{path} has no 'input_dim' or 'stochastic' field. For results "
+                "generated with v1.0.0, use this script at tag v1.0.0."
+            )
+            raise ValueError(msg)
+        key = (int(config["input_dim"]), bool(config["stochastic"]))
+        properties.setdefault(key, path)
+    if len(properties) != 1:
+        details = "\n".join(
+            f"input_dim={dim}, stochastic={stochastic}: e.g. {path}"
+            for (dim, stochastic), path in properties.items()
+        )
+        msg = f"Runs on the same problem have different properties:\n{details}"
+        raise ValueError(msg)
+    return next(iter(properties))
+
+
+def problems_to_dataframe(
+    results_root: Path,
+    *,
+    problems: set[str] | None = None,
+    agents: set[str] | None = None,
+) -> pd.DataFrame:
+    """Build the per-problem metadata table for the problems in a results tree.
+
+    Args:
+        results_root: Directory containing
+            ``{problem}/{agent}/seed_{SEED}_ys.npy`` files.
+        problems: If given, keep only these problems.
+        agents: If given, keep only these agents.
+
+    Returns:
+        A DataFrame with the columns of :data:`PROBLEMS_COLUMNS`.
+
+    Raises:
+        ValueError: If any problem has no registered run defaults.
+    """
+    config_paths: dict[str, list[Path]] = {}
+    for problem, _, seed, path in _find_run_files(
+        results_root, problems=problems, agents=agents
+    ):
+        config_paths.setdefault(problem, []).append(
+            path.with_name(f"seed_{seed}_config.json")
+        )
+    unknown = sorted(config_paths.keys() - RUN_DEFAULTS.keys())
     if unknown:
         msg = (
-            f"No problem metadata registered for: {', '.join(unknown)}. Register "
+            f"No run defaults registered for: {', '.join(unknown)}. Register "
             "them in bo_arena/problems/metadata.py."
         )
         raise ValueError(msg)
-    rows: list[dict[str, Any]] = [
-        {
+    rows: list[dict[str, Any]] = []
+    for problem in sorted(config_paths):
+        if problem in SYNTHETIC_PROBLEM_METADATA:
+            metadata = SYNTHETIC_PROBLEM_METADATA[problem]
+            input_dim, stochastic = metadata.input_dim, metadata.stochastic
+        else:
+            input_dim, stochastic = _read_problem_properties(config_paths[problem])
+        rows.append({
             "problem": problem,
-            "input_dim": int(ALL_PROBLEM_METADATA[problem].input_dim),
-            "n_initial_points": int(
-                ALL_PROBLEM_METADATA[problem].default_n_initial_points
-            ),
-            "n_total_evaluations": int(
-                ALL_PROBLEM_METADATA[problem].default_n_total_evaluations
-            ),
-            "stochastic": bool(ALL_PROBLEM_METADATA[problem].stochastic),
-        }
-        for problem in problems
-    ]
+            "input_dim": input_dim,
+            "n_initial_points": RUN_DEFAULTS[problem].default_n_initial_points,
+            "n_total_evaluations": RUN_DEFAULTS[problem].default_n_total_evaluations,
+            "stochastic": stochastic,
+        })
     return pd.DataFrame(rows, columns=list(PROBLEMS_COLUMNS))
 
 
+def _read_problems_table(path: Path) -> pd.DataFrame:
+    """Read a problems table, checking its schema."""
+    problems_df = pd.read_csv(path)
+    if list(problems_df.columns) != list(PROBLEMS_COLUMNS):
+        msg = f"{path} does not match the expected problems schema."
+        raise ValueError(msg)
+    return problems_df
+
+
 def append_results(
-    existing: Path, new: Path, out: Path, problems_table: Path
+    existing: Path,
+    new: Path,
+    out: Path,
+    problems_table: Path,
+    new_problems_table: Path | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Concatenate a new results table onto an existing one, checking keys.
 
-    The problems table at ``problems_table`` is updated in place with rows for
-    any problems in the merged results that it does not already cover;
-    existing rows are left untouched. Nothing is written if any check fails.
+    The problems table at ``problems_table`` is updated in place with rows from
+    ``new_problems_table`` for any problems in the merged results that it does not
+    already cover; existing rows are left untouched. Nothing is written if any check
+    fails.
 
     Returns:
         The merged results table and the updated problems table.
 
     Raises:
         ValueError: If the schemas differ, the two tables share any run
-            (a ``(problem, agent, seed)`` tuple) or a new problem has no
-            registered metadata.
+            (a ``(problem, agent, seed)`` tuple) or a new problem has no row in
+            ``new_problems_table``.
     """
     existing_df = pd.read_csv(existing)
     new_df = pd.read_csv(new)
@@ -177,16 +280,25 @@ def append_results(
         raise ValueError(msg)
     merged = pd.concat([existing_df, new_df], ignore_index=True)
 
-    problems_df = pd.read_csv(problems_table)
-    if list(problems_df.columns) != list(PROBLEMS_COLUMNS):
-        msg = f"{problems_table} does not match the expected problems schema."
-        raise ValueError(msg)
-    missing = sorted(set(merged["problem"]) - set(problems_df["problem"]))
+    problems_df = _read_problems_table(problems_table)
+    missing = set(merged["problem"]) - set(problems_df["problem"])
     if missing:
-        problems_df = pd.concat(
-            [problems_df, problem_metadata_to_dataframe(missing)],
-            ignore_index=True,
-        ).sort_values("problem", ignore_index=True)
+        if new_problems_table is None:
+            msg = (
+                f"{problems_table} has no rows for: {', '.join(sorted(missing))}. "
+                "Pass --new-problems-table with the problems.csv that was built "
+                "alongside the new results."
+            )
+            raise ValueError(msg)
+        new_problems_df = _read_problems_table(new_problems_table)
+        uncovered = sorted(missing - set(new_problems_df["problem"]))
+        if uncovered:
+            msg = f"{new_problems_table} has no rows for: {', '.join(uncovered)}."
+            raise ValueError(msg)
+        new_rows = new_problems_df[new_problems_df["problem"].isin(missing)]
+        problems_df = pd.concat([problems_df, new_rows], ignore_index=True).sort_values(
+            "problem", ignore_index=True
+        )
 
     merged.to_csv(out, index=False)
     problems_df.to_csv(problems_table, index=False)
@@ -202,8 +314,11 @@ def _cmd_build(args: argparse.Namespace) -> None:
         problems=args.problems,
         agents=args.agents,
     )
-    problems = sorted(results_df["problem"].unique())
-    problems_df = problem_metadata_to_dataframe(problems)
+    problems_df = problems_to_dataframe(
+        args.results_root,
+        problems=args.problems,
+        agents=args.agents,
+    )
 
     results_df.to_csv(out_dir / "results.csv", index=False)
     problems_df.to_csv(out_dir / "problems.csv", index=False)
@@ -215,7 +330,11 @@ def _cmd_build(args: argparse.Namespace) -> None:
 
 def _cmd_append(args: argparse.Namespace) -> None:
     merged, problems_df = append_results(
-        args.existing, args.new, args.out, args.problems_table
+        args.existing,
+        args.new,
+        args.out,
+        args.problems_table,
+        args.new_problems_table,
     )
     print(f"Wrote {args.out} ({len(merged):,} rows)")
     print(f"Wrote {args.problems_table} ({len(problems_df)} problems)")
@@ -254,6 +373,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         required=True,
         help="problems.csv to update in place with rows for any new problems.",
+    )
+    append.add_argument(
+        "--new-problems-table",
+        type=Path,
+        default=None,
+        help="problems.csv built alongside --new. Required if it has new problems.",
     )
     append.set_defaults(func=_cmd_append)
 

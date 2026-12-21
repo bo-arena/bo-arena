@@ -12,11 +12,11 @@ from matplotlib.ticker import EngFormatter, MaxNLocator
 from tueplots import figsizes, fonts, fontsizes
 from tueplots.constants.color import palettes
 
-from bo_arena.problems.metadata import PROBLEM_METADATA, SYNTHETIC_PROBLEM_METADATA
+from bo_arena.problems.metadata import BENCHER_RUN_DEFAULTS, SYNTHETIC_PROBLEM_METADATA
 from bo_arena.experiment_seeds import EXPERIMENT_SEEDS
 from bo_arena.utils.data_processing import get_cum_max_y_stats
 
-PROBLEM_METADATA = {**PROBLEM_METADATA, **SYNTHETIC_PROBLEM_METADATA}
+RUN_DEFAULTS = {**BENCHER_RUN_DEFAULTS, **SYNTHETIC_PROBLEM_METADATA}
 
 plt.rcParams.update({"figure.dpi": 200})
 
@@ -45,11 +45,12 @@ AGENT_LINESTYLE_MAPPING = {
     "random": "dashed",
 }
 
+# Keep in ascending order of dimensionality, as this sets the problem order in plots.
 PROBLEM_NAME_MAPPING = {
+    "rover": "Rover (60D)",
     "ackley_dim_100": "Ackley (100D)",
     "michalewicz_dim_100": "Michalewicz (100D)",
     "styblinski_tang_dim_100": "Styblinski-Tang (100D)",
-    "rover": "Rover (60D)",
     "mopta08": "MOPTA08 (124D)",
     "lasso-dna": "Lasso-DNA (180D)",
     "svm": "SVM (388D)",
@@ -201,9 +202,10 @@ def plot_cum_max_y(
     # Merge user-provided name overrides on top of the defaults
     names = {**AGENT_NAME_MAPPING, **(agent_name_mapping or {})}
     seeds = EXPERIMENT_SEEDS[:n_seeds]
-    # Sort problems by input dimensionality (ascending) so the grid reads left-to-right,
-    # low-to-high regardless of the order callers pass them in
-    problems = sorted(problems, key=lambda p: PROBLEM_METADATA[p].input_dim)
+    # Sort problems by their order in PROBLEM_NAME_MAPPING (ascending dimensionality),
+    # so the grid reads left-to-right, low-to-high regardless of the order callers pass
+    # them in
+    problems = sorted(problems, key=list(PROBLEM_NAME_MAPPING).index)
 
     # Compute grid shape (default: single row with one column per problem)
     n_problems = len(problems)
@@ -221,7 +223,7 @@ def plot_cum_max_y(
         axes_flat = axes.flatten()
 
         for i, (ax, problem) in enumerate(zip(axes_flat, problems)):
-            n_init = PROBLEM_METADATA[problem].default_n_initial_points
+            n_init = RUN_DEFAULTS[problem].default_n_initial_points
             # Track post-init y-bounds across lines to auto-zoom the y-axis later
             post_init_mins = []
             post_init_maxs = []
