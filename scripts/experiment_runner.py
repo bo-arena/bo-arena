@@ -146,7 +146,6 @@ def main() -> None:  # ruff: ignore[too-many-statements]
             name=args.problem, address=args.address, port=args.port
         )
     metadata = problem.metadata
-    input_dim = metadata.input_dim
 
     # Resolve n_init and n_tot
     n_init = (
@@ -170,7 +169,7 @@ def main() -> None:  # ruff: ignore[too-many-statements]
     agent_class = AGENTS[args.agent]
     dtype = torch.float32 if args.dtype == "float32" else torch.float64
     agent = agent_class(
-        input_dim=input_dim,
+        problem_metadata=metadata,
         n_total_evaluations=n_tot,
         device=args.device,
         dtype=dtype,
@@ -220,7 +219,7 @@ def main() -> None:  # ruff: ignore[too-many-statements]
     config = {
         "problem": problem_name,
         "agent": agent_name,
-        "input_dim": input_dim,
+        "input_dim": metadata.input_dim,
         "stochastic": metadata.stochastic,
         "n_initial_points": n_init,
         "n_total_evaluations": n_tot,

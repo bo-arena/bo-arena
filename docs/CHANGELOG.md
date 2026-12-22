@@ -6,6 +6,7 @@
 - Any unconstrained, single-objective, continuous `bencher` problem with a fixed dimensionality can now be run by name. Problems without an entry in `BENCHER_RUN_DEFAULTS` need the number of initial points and total evaluations to be specified for each run.
 - The entries for the six `bbob-*` problems have been removed, as `bencher` does not define a dimensionality for them.
 - The newer `bencher` image also changes the objectives of `rover` and `lunarlander` (see [bencher#18](https://github.com/lpapenme/bencher/pull/18)), so results on these problems are not comparable with those from v1.0.0.
+- Agents are now constructed with the problem's metadata, e.g. `VanillaBO(problem_metadata=problem.metadata)`, rather than with `input_dim`.
 - `scripts/build_results_tables.py` now reads problem properties from the config saved with each run. Use the script at tag `v1.0.0` for v1.0.0 results.
 
 ## v1.0.0

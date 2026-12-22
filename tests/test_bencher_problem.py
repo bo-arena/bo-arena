@@ -123,7 +123,7 @@ def test_explicit_metadata_does_not_contact_server(bencher_port: int) -> None:
 def test_problem_without_default_budget(bencher_port: int) -> None:
     """Problems without run defaults can be run once the budget is specified."""
     problem = BencherProblem(name="lasso-simple", port=bencher_port)
-    agent = Random(input_dim=problem.metadata.input_dim)
+    agent = Random(problem_metadata=problem.metadata)
 
     with pytest.raises(ValueError, match="has no default budget"):
         Arena(problem=problem, agent=agent, seed=42, batch_size=1, n_initial_points=2)
