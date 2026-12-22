@@ -60,6 +60,8 @@ class Arena:
 
     Raises:
         TypeError: If the problem's input space is not a `ContinuousInputSpace`.
+        ValueError: If the number of initial points or total evaluations is None and
+            the problem has no default for it.
     """
 
     def __init__(
@@ -87,6 +89,13 @@ class Arena:
             self.n_total_evaluations = problem.metadata.default_n_total_evaluations
         else:
             self.n_total_evaluations = n_total_evaluations
+
+        if self.n_initial_points is None or self.n_total_evaluations is None:
+            msg = (
+                f"Problem '{problem}' has no default budget, so both n_initial_points "
+                "and n_total_evaluations must be specified."
+            )
+            raise ValueError(msg)
 
         self.input_space = problem.metadata.input_space
         if not isinstance(self.input_space, ContinuousInputSpace):

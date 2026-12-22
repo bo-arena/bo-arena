@@ -68,8 +68,8 @@ wheels = [
 
 [[package]]
 name = "bencherscaffold"
-version = "0.6.4"
-source = { git = "https://github.com/LeoIV/BencherScaffold?rev=c119035a059cf34c82c3183fa53634070df3a3d6#c119035a059cf34c82c3183fa53634070df3a3d6" }
+version = "0.7.1"
+source = { git = "https://github.com/LeoIV/BencherScaffold?rev=4bda16c9fbd5fe6bfea57c525f6ff16eb7f1c088#4bda16c9fbd5fe6bfea57c525f6ff16eb7f1c088" }
 dependencies = [
     { name = "grpcio" },
     { name = "protobuf" },
@@ -116,7 +116,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "bencherscaffold", git = "https://github.com/LeoIV/BencherScaffold?rev=c119035a059cf34c82c3183fa53634070df3a3d6" },
+    { name = "bencherscaffold", git = "https://github.com/LeoIV/BencherScaffold?rev=4bda16c9fbd5fe6bfea57c525f6ff16eb7f1c088" },
     { name = "botorch", extras = ["fully-bayesian"], specifier = ">=0.18.1" },
     { name = "gpytorch", specifier = ">=1.15.2" },
     { name = "jax", extras = ["cuda13"], marker = "sys_platform == 'linux'", specifier = ">=0.9.2" },

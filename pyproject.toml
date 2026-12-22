@@ -10,7 +10,7 @@ dependencies = [
     "wandb>=0.31",
     "numpy>=2.5.4",
     "scipy>=1.18.1",
-    "bencherscaffold@git+https://github.com/LeoIV/BencherScaffold@c119035a059cf34c82c3183fa53634070df3a3d6",
+    "bencherscaffold@git+https://github.com/LeoIV/BencherScaffold@4bda16c9fbd5fe6bfea57c525f6ff16eb7f1c088",
     "torch>=2.14.1",
     "botorch[fully_bayesian]>=0.18.1",
     "jax[cuda13]>=0.9.2; sys_platform == 'linux'",

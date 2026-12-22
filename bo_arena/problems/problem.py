@@ -7,7 +7,11 @@ from bencherscaffold.client import BencherClient
 from bencherscaffold.protoclasses.bencher_pb2 import Value
 from jaxtyping import Float, UInt32
 
-from bo_arena.problems.metadata import PROBLEM_METADATA, ProblemMetadata
+from bo_arena.problems.metadata import (
+    BENCHER_RUN_DEFAULTS,
+    ProblemMetadata,
+    metadata_from_bencher,
+)
 from bo_arena.utils.dataset import Dataset
 
 
@@ -54,11 +58,16 @@ class BencherProblem(Problem):
 
     Args:
         name: Name of the problem.
-        metadata: Problem metadata. If None, will be looked up in PROBLEM_METADATA
-          using the name.
+        metadata: Problem metadata. If None, will be fetched from the Bencher server,
+          and combined with the problem's default budget in BENCHER_RUN_DEFAULTS.
+          Problems without an entry there have no default budget, so it must be
+          specified for each run.
         address: Address of the Bencher server. Can be a hostname (e.g. "127.0.0.1")
           or a Unix socket path (e.g. "unix:///path/to/bencher.sock").
         port: Port of the Bencher server. Ignored when address is a Unix socket.
+
+    Raises:
+        ValueError: If metadata is None and the problem is not supported by bo-arena.
     """
 
     def __init__(
@@ -68,13 +77,13 @@ class BencherProblem(Problem):
         address: str = "127.0.0.1",
         port: int = 50051,
     ) -> None:
-        if metadata is None:
-            metadata = PROBLEM_METADATA.get(name)
-            if metadata is None:
-                msg = f"Metadata not found for problem '{name}'."
-                raise ValueError(msg)
-        super().__init__(name, metadata)
         self.bencher_client = BencherClient(address=address, port=port)
+        if metadata is None:
+            metadata = metadata_from_bencher(
+                self.bencher_client.get_benchmark_metadata(name),
+                BENCHER_RUN_DEFAULTS.get(name),
+            )
+        super().__init__(name, metadata)
 
     def evaluate_points(
         self,

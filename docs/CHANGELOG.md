@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.0 (unreleased)
+
+- `BencherProblem` now fetches a problem's metadata (dimensionality, whether it is stochastic) from the `bencher` server when it is created, so the server must already be running and its image must be built with `bencherscaffold>=0.7.0`. Default numbers of initial points and total evaluations are still set in `bo-arena`, in `BENCHER_RUN_DEFAULTS` (which replaces `PROBLEM_METADATA`).
+- Any unconstrained, single-objective, continuous `bencher` problem with a fixed dimensionality can now be run by name. Problems without an entry in `BENCHER_RUN_DEFAULTS` need the number of initial points and total evaluations to be specified for each run.
+- The entries for the six `bbob-*` problems have been removed, as `bencher` does not define a dimensionality for them.
+- The newer `bencher` image also changes the objectives of `rover` and `lunarlander` (see [bencher#18](https://github.com/lpapenme/bencher/pull/18)), so results on these problems are not comparable with those from v1.0.0.
+- `scripts/build_results_tables.py` now reads problem properties from the config saved with each run. Use the script at tag `v1.0.0` for v1.0.0 results.
+
 ## v1.0.0
 
 Initial release of codebase to accompany the paper, run with the codebase at tag `v1.0.0`.

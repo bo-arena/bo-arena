@@ -3,7 +3,11 @@
 from dataclasses import dataclass
 
 import numpy as np
-from bencherscaffold.protoclasses.bencher_pb2 import ValueType
+from bencherscaffold.protoclasses.bencher_pb2 import (
+    BenchmarkMetadata,
+    BenchmarkType,
+    ValueType,
+)
 
 from bo_arena.problems.input_space import ContinuousInputSpace, InputSpace
 
@@ -16,213 +20,146 @@ class ProblemMetadata:
         input_dim: Dimensionality of the problem's input space.
         input_type: Type of the input variables, as a protobuf `ValueType` enum
             value (e.g. `ValueType.CONTINUOUS`).
-        default_n_initial_points: Default number of initial points to evaluate
-            before the optimization loop starts.
-        default_n_total_evaluations: Default total evaluation budget, including
-            the initial points.
         input_space: The problem's input space.
+        default_n_initial_points: (Optional) default number of initial points to
+            evaluate before the optimization loop starts. If None, it must be specified
+            for each run.
+        default_n_total_evaluations: (Optional) default total evaluation budget,
+            including the initial points. If None, it must be specified for each run.
         stochastic: Whether the (unseeded) problem is stochastic, i.e. it can
             return different values when evaluated at the same point.
     """
 
     input_dim: int
     input_type: int  # protobuf ValueType enum (not a PEP-compliant type)
-    default_n_initial_points: int
-    default_n_total_evaluations: int
     input_space: InputSpace
+    default_n_initial_points: int | None = None
+    default_n_total_evaluations: int | None = None
     stochastic: bool = False
 
 
-PROBLEM_METADATA: dict[str, ProblemMetadata] = {
-    "lunarlander": ProblemMetadata(
-        input_dim=12,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=500,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(12),
-            upper_bounds=np.ones(12),
-        ),
+@dataclass(frozen=True)
+class BencherRunDefaults:
+    """Recommended budget for a Bencher problem, chosen by bo-arena.
+
+    Everything else about a Bencher problem (e.g. its dimensionality and whether it is
+    stochastic) is fetched from the Bencher server, see `metadata_from_bencher`.
+
+    Args:
+        default_n_initial_points: Default number of initial points to evaluate
+            before the optimization loop starts.
+        default_n_total_evaluations: Default total evaluation budget, including
+            the initial points.
+    """
+
+    default_n_initial_points: int
+    default_n_total_evaluations: int
+
+
+BENCHER_RUN_DEFAULTS: dict[str, BencherRunDefaults] = {
+    "lunarlander": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=500
     ),
-    "robotpushing": ProblemMetadata(
-        input_dim=14,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=500,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(14),
-            upper_bounds=np.ones(14),
-        ),
-        stochastic=True,
+    "robotpushing": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=500
     ),
-    "mujoco-swimmer": ProblemMetadata(
-        input_dim=16,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=500,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(16),
-            upper_bounds=np.ones(16),
-        ),
-        stochastic=True,
+    "mujoco-swimmer": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=500
     ),
-    "mujoco-hopper": ProblemMetadata(
-        input_dim=33,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=500,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(33),
-            upper_bounds=np.ones(33),
-        ),
-        stochastic=True,
+    "mujoco-hopper": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=500
     ),
-    "rover": ProblemMetadata(
-        input_dim=60,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(60),
-            upper_bounds=np.ones(60),
-        ),
-        stochastic=True,
+    "rover": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=1000
     ),
-    "mujoco-walker": ProblemMetadata(
-        input_dim=102,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=2000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(102),
-            upper_bounds=np.ones(102),
-        ),
-        stochastic=True,
+    "mujoco-walker": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=2000
     ),
-    "mujoco-halfcheetah": ProblemMetadata(
-        input_dim=102,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=2000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(102),
-            upper_bounds=np.ones(102),
-        ),
-        stochastic=True,
+    "mujoco-halfcheetah": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=2000
     ),
-    "mopta08": ProblemMetadata(
-        input_dim=124,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(124),
-            upper_bounds=np.ones(124),
-        ),
+    "mopta08": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=1000
     ),
-    "lasso-dna": ProblemMetadata(
-        input_dim=180,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(180),
-            upper_bounds=np.ones(180),
-        ),
+    "lasso-dna": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=1000
     ),
-    "svm": ProblemMetadata(
-        input_dim=388,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(388),
-            upper_bounds=np.ones(388),
-        ),
+    "svm": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=1000
     ),
-    "mujoco-ant": ProblemMetadata(
-        input_dim=888,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(888),
-            upper_bounds=np.ones(888),
-        ),
-        stochastic=True,
+    "mujoco-ant": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=1000
     ),
-    "mujoco-humanoid": ProblemMetadata(
-        input_dim=6392,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(6392),
-            upper_bounds=np.ones(6392),
-        ),
-        stochastic=True,
-    ),
-    "bbob-attractivesector": ProblemMetadata(
-        input_dim=100,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(100),
-            upper_bounds=np.ones(100),
-        ),
-    ),
-    "bbob-ellipsoidrotated": ProblemMetadata(
-        input_dim=100,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(100),
-            upper_bounds=np.ones(100),
-        ),
-    ),
-    "bbob-sharpridge": ProblemMetadata(
-        input_dim=100,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(100),
-            upper_bounds=np.ones(100),
-        ),
-    ),
-    "bbob-rastriginrotated": ProblemMetadata(
-        input_dim=100,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(100),
-            upper_bounds=np.ones(100),
-        ),
-    ),
-    "bbob-griewankrosenbrock": ProblemMetadata(
-        input_dim=100,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(100),
-            upper_bounds=np.ones(100),
-        ),
-    ),
-    "bbob-schwefel": ProblemMetadata(
-        input_dim=100,
-        input_type=ValueType.CONTINUOUS,
-        default_n_initial_points=30,
-        default_n_total_evaluations=1000,
-        input_space=ContinuousInputSpace(
-            lower_bounds=np.zeros(100),
-            upper_bounds=np.ones(100),
-        ),
+    "mujoco-humanoid": BencherRunDefaults(
+        default_n_initial_points=30, default_n_total_evaluations=1000
     ),
 }
+
+
+def metadata_from_bencher(
+    benchmark_metadata: BenchmarkMetadata,
+    run_defaults: BencherRunDefaults | None = None,
+) -> ProblemMetadata:
+    """Combine the metadata served by Bencher with bo-arena's run defaults.
+
+    Args:
+        benchmark_metadata: Metadata returned by the Bencher server.
+        run_defaults: (Optional) bo-arena's recommended budget for the problem. If
+            None, the budget must be specified for each run.
+
+    Returns:
+        Metadata for the problem.
+
+    Raises:
+        ValueError: If bo-arena does not support the problem (i.e. it is not purely
+            continuous, is constrained, does not have exactly one objective, or does
+            not have a fixed dimensionality).
+    """
+    name = benchmark_metadata.name
+    if benchmark_metadata.type != BenchmarkType.PURELY_CONTINUOUS:
+        type_name = BenchmarkType.Name(benchmark_metadata.type)
+        msg = (
+            f"Problem '{name}' has type {type_name}, but only PURELY_CONTINUOUS "
+            "problems are currently supported."
+        )
+        raise ValueError(msg)
+    if benchmark_metadata.constraints:
+        msg = (
+            f"Problem '{name}' has {len(benchmark_metadata.constraints)} constraints, "
+            "but constrained problems are not currently supported."
+        )
+        raise ValueError(msg)
+    if len(benchmark_metadata.objectives) != 1:
+        msg = (
+            f"Problem '{name}' has {len(benchmark_metadata.objectives)} objectives, "
+            "but only single-objective problems are currently supported."
+        )
+        raise ValueError(msg)
+
+    if not benchmark_metadata.HasField("dimensions"):
+        msg = (
+            f"Problem '{name}' does not have a fixed dimensionality, but only problems "
+            "with a fixed dimensionality are currently supported."
+        )
+        raise ValueError(msg)
+
+    input_dim = benchmark_metadata.dimensions
+    return ProblemMetadata(
+        input_dim=input_dim,
+        input_type=ValueType.CONTINUOUS,
+        default_n_initial_points=(
+            run_defaults.default_n_initial_points if run_defaults else None
+        ),
+        default_n_total_evaluations=(
+            run_defaults.default_n_total_evaluations if run_defaults else None
+        ),
+        # Bencher takes inputs in [0, 1] and rescales them to the native domain.
+        input_space=ContinuousInputSpace(
+            lower_bounds=np.zeros(input_dim),
+            upper_bounds=np.ones(input_dim),
+        ),
+        stochastic=benchmark_metadata.stochastic,
+    )
 
 
 SYNTHETIC_PROBLEM_METADATA: dict[str, ProblemMetadata] = {
