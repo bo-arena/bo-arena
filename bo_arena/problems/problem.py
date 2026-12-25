@@ -47,7 +47,8 @@ class Problem:
             seeds: (Optional) seeds, one per point, for seeding stochastic problems.
 
         Returns:
-            Dataset containing the evaluated points and their objective values.
+            Dataset containing the evaluated points and their objective and
+            (optionally) constraint values.
         """
         msg = "This method should be implemented by subclasses."
         raise NotImplementedError(msg)
@@ -100,9 +101,13 @@ class BencherProblem(Problem):
             seeds: (Optional) seeds, one per point, for seeding stochastic problems.
 
         Returns:
-            Dataset containing the evaluated points and their objective values.
+            Dataset containing the evaluated points and their objective and
+            (optionally) constraint values.
         """
         objectives = []
+        constraints: dict[str, list[float]] = {
+            name: [] for name in self.metadata.constraint_names
+        }
         for i, point in enumerate(points):
             bencher_point = [
                 Value(type=self.metadata.input_type, value=float(d)) for d in point
@@ -114,4 +119,12 @@ class BencherProblem(Problem):
             )
             # Turn minimization into maximization for BoTorch.
             objectives.append([-objective.value for objective in result.objectives])
-        return Dataset(X=points, objectives=np.array(objectives))
+            for constraint in result.constraints:
+                constraints[constraint.name].append(constraint.value)
+        return Dataset(
+            X=points,
+            objectives=np.array(objectives),
+            constraints={
+                name: np.array(values) for name, values in constraints.items()
+            },
+        )
