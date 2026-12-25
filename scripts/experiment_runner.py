@@ -13,6 +13,7 @@ import gpytorch
 import numpy as np
 import torch
 import wandb
+from bencherscaffold.protoclasses.bencher_pb2 import ConstraintType
 
 from bo_arena.agents import AGENTS
 from bo_arena.agents.bounce import Bounce
@@ -189,17 +190,15 @@ def main() -> None:  # ruff: ignore[too-many-statements]
 
     xs_file = experiment_dir / f"seed_{seed}_xs.npy"
     ys_file = experiment_dir / f"seed_{seed}_ys.npy"
+    cs_file = experiment_dir / f"seed_{seed}_cs.npz"
     times_file = experiment_dir / f"seed_{seed}_times.npz"
     config_file = experiment_dir / f"seed_{seed}_config.json"
     log_file = experiment_dir / f"seed_{seed}.log"
 
     # Check for existing results/logs to avoid overwriting previous runs
-    if (
-        xs_file.exists()
-        or ys_file.exists()
-        or times_file.exists()
-        or config_file.exists()
-        or log_file.exists()
+    if any(
+        f.exists()
+        for f in (xs_file, ys_file, cs_file, times_file, config_file, log_file)
     ):
         msg = (
             f"Results or log file already exists for seed {seed} in "
@@ -221,6 +220,15 @@ def main() -> None:  # ruff: ignore[too-many-statements]
         "agent": agent_name,
         "input_dim": metadata.input_dim,
         "stochastic": metadata.stochastic,
+        "constraints": [
+            {
+                "name": spec.name,
+                "type": ConstraintType.Name(spec.type),
+                "lower": spec.lower,
+                "upper": spec.upper,
+            }
+            for spec in metadata.constraints
+        ],
         "n_initial_points": n_init,
         "n_total_evaluations": n_tot,
         "batch_size": args.batch_size,
@@ -284,6 +292,8 @@ def main() -> None:  # ruff: ignore[too-many-statements]
     # Save results
     np.save(xs_file, result.observed_data.X)
     np.save(ys_file, result.observed_data.objectives[:, 0])
+    if metadata.n_constraints > 0:
+        np.savez(cs_file, **result.observed_data.constraints)
     np.savez(
         times_file,
         ask=np.array(result.ask_times),

@@ -11,12 +11,14 @@ from bencherscaffold.protoclasses.bencher_pb2 import (
     BenchmarkMetadataRequest,
     BenchmarkRequest,
     BenchmarkType,
-    ConstraintSpec,
     ConstraintType,
     EvaluationResult,
     ObjectiveSpec,
     ObjectiveValue,
     ValueType,
+)
+from bencherscaffold.protoclasses.bencher_pb2 import (
+    ConstraintSpec as BencherConstraintSpec,
 )
 from bencherscaffold.protoclasses.bencher_pb2_grpc import (
     BencherServicer,
@@ -29,6 +31,7 @@ from bo_arena.problems import BencherProblem
 from bo_arena.problems.input_space import ContinuousInputSpace
 from bo_arena.problems.metadata import (
     BencherRunDefaults,
+    ConstraintSpec,
     metadata_from_bencher,
 )
 
@@ -42,7 +45,7 @@ def _benchmark_metadata(
     dimensions: int | None = 3,
     benchmark_type: int = BenchmarkType.PURELY_CONTINUOUS,
     n_objectives: int = 1,
-    n_constraints: int = 0,
+    constraints: tuple[BencherConstraintSpec, ...] = (),
     *,
     stochastic: bool = False,
 ) -> BenchmarkMetadata:
@@ -51,10 +54,7 @@ def _benchmark_metadata(
         dimensions=dimensions,
         type=benchmark_type,
         objectives=[ObjectiveSpec(name=f"f{i}") for i in range(n_objectives)],
-        constraints=[
-            ConstraintSpec(name=f"g{i}", type=ConstraintType.INEQUALITY, upper=0.0)
-            for i in range(n_constraints)
-        ],
+        constraints=constraints,
         stochastic=stochastic,
     )
 
@@ -146,7 +146,6 @@ def test_problem_without_default_budget(bencher_port: int) -> None:
             _benchmark_metadata(benchmark_type=BenchmarkType.PURELY_BINARY),
             "PURELY_BINARY",
         ),
-        (_benchmark_metadata(n_constraints=2), "2 constraints"),
         (_benchmark_metadata(n_objectives=2), "2 objectives"),
         (_benchmark_metadata(dimensions=None), "dimensionality"),
     ],
@@ -157,3 +156,21 @@ def test_unsupported_problems_raise(
     """Problems that bo-arena cannot run correctly should be rejected."""
     with pytest.raises(ValueError, match=match):
         metadata_from_bencher(benchmark_metadata, RUN_DEFAULTS)
+
+
+def test_constraints_are_read_from_bencher_metadata() -> None:
+    """Bounds and types should be kept, with absent bounds read as None, not zero."""
+    benchmark_metadata = _benchmark_metadata(
+        constraints=(
+            BencherConstraintSpec(name="a", type=ConstraintType.INEQUALITY, upper=0.0),
+            BencherConstraintSpec(name="b", type=ConstraintType.INEQUALITY, lower=1.0),
+            BencherConstraintSpec(
+                name="c", type=ConstraintType.EQUALITY, lower=-0.1, upper=0.1
+            ),
+        )
+    )
+    assert metadata_from_bencher(benchmark_metadata).constraints == (
+        ConstraintSpec("a", ConstraintType.INEQUALITY, upper=0.0),
+        ConstraintSpec("b", ConstraintType.INEQUALITY, lower=1.0),
+        ConstraintSpec("c", ConstraintType.EQUALITY, lower=-0.1, upper=0.1),
+    )
