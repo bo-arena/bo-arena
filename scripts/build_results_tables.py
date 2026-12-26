@@ -121,19 +121,31 @@ def results_tree_to_dataframe(
 
     Returns:
         A DataFrame with the columns of :data:`RESULTS_COLUMNS`.
+
+    Raises:
+        FileNotFoundError: If there are no matching results files.
+        ValueError: If any results do not have shape (n_evals, 1), e.g. because they
+            are for a multi-objective problem.
     """
     frames: list[pd.DataFrame] = []
     for problem, agent, seed, path in _find_run_files(
         results_root, problems=problems, agents=agents
     ):
-        ys = np.load(path).astype(np.float64).ravel()
+        ys = np.load(path).astype(np.float64)
+        if ys.ndim != 2 or ys.shape[1] != 1:
+            msg = (
+                f"{path} has shape {ys.shape}, but only single-objective results with "
+                "shape (n_evals, 1) are supported. For results generated with v1.0.0, "
+                "use this script at tag v1.0.0."
+            )
+            raise ValueError(msg)
         frames.append(
             pd.DataFrame({
                 "problem": problem,
                 "agent": agent,
                 "seed": np.int64(seed),
                 "iteration": np.arange(ys.shape[0], dtype=np.int32),
-                "y": ys,
+                "y": ys[:, 0],
             })
         )
     if not frames:

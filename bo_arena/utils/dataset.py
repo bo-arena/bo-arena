@@ -18,7 +18,7 @@ class Dataset:
     Args:
         X: input data.
         objectives: objective values, with one row per input and one column per
-            objective.
+            objective, in the order of `ProblemMetadata.objectives`.
         constraints: (Optional) black-box constraint values, as a mapping from
             constraint name to a 1-dimensional array with one value per input.
     """

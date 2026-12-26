@@ -1,5 +1,6 @@
 """Problem metadata."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -9,8 +10,41 @@ from bencherscaffold.protoclasses.bencher_pb2 import (
     ConstraintType,
     ValueType,
 )
+from jaxtyping import Float
 
 from bo_arena.problems.input_space import ContinuousInputSpace, InputSpace
+
+
+def _check_unique_names(kind: str, names: Sequence[str]) -> None:
+    """Raise a ValueError if any name is repeated.
+
+    Args:
+        kind: What the names refer to (e.g. "Constraint"), for the error message.
+        names: Names to check.
+
+    Raises:
+        ValueError: If two names are the same.
+    """
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        msg = f"{kind} names must be unique, got duplicates: {duplicates}."
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class ObjectiveSpec:
+    """Specification of a single objective, which is always maximized.
+
+    Args:
+        name: Name of the objective, unique within a problem.
+        reference_point_coordinate: (Optional) this objective's coordinate of the
+            hypervolume reference point, in the maximization convention, i.e. it
+            should be at or below the worst objective value of interest. Required for
+            multi-objective problems (see `ProblemMetadata`).
+    """
+
+    name: str
+    reference_point_coordinate: float | None = None
 
 
 @dataclass(frozen=True)
@@ -94,12 +128,16 @@ class ProblemMetadata:
             including the initial points. If None, it must be specified for each run.
         stochastic: Whether the (unseeded) problem is stochastic, i.e. it can
             return different values when evaluated at the same point.
+        objectives: Objective specifications, in the order of the columns of
+            `Dataset.objectives`. Defaults to a single objective named "f0".
         constraints: Black-box constraint specifications, matched to the values in
             `Dataset.constraints` by name. Defaults to `()`, i.e. an unconstrained
             problem.
 
     Raises:
-        ValueError: If two constraints have the same name.
+        ValueError: If multiple objectives or constraints have the same name, or if a
+            multi-objective problem has an objective without a reference point
+            coordinate.
     """
 
     input_dim: int
@@ -108,17 +146,47 @@ class ProblemMetadata:
     default_n_initial_points: int | None = None
     default_n_total_evaluations: int | None = None
     stochastic: bool = False
+    objectives: tuple[ObjectiveSpec, ...] = (ObjectiveSpec("f0"),)
     constraints: tuple[ConstraintSpec, ...] = ()
 
     def __post_init__(self) -> None:
-        """Checks that the constraint names are unique."""
-        constraint_names = self.constraint_names
-        if len(set(constraint_names)) != len(constraint_names):
-            duplicates = sorted({
-                name for name in constraint_names if constraint_names.count(name) > 1
-            })
-            msg = f"Constraint names must be unique, got duplicates: {duplicates}."
-            raise ValueError(msg)
+        """Checks that the objectives and constraints are valid."""
+        _check_unique_names("Objective", self.objective_names)
+        _check_unique_names("Constraint", self.constraint_names)
+        if self.n_objectives > 1:
+            missing = [
+                spec.name
+                for spec in self.objectives
+                if spec.reference_point_coordinate is None
+            ]
+            if missing:
+                msg = (
+                    "Every objective of a multi-objective problem must have a "
+                    f"reference point coordinate, but it is missing for: {missing}."
+                )
+                raise ValueError(msg)
+
+    @property
+    def n_objectives(self) -> int:
+        """Number of objectives."""
+        return len(self.objectives)
+
+    @property
+    def objective_names(self) -> tuple[str, ...]:
+        """Names of the objectives, in the order of `Dataset.objectives` columns."""
+        return tuple(spec.name for spec in self.objectives)
+
+    @property
+    def reference_point(self) -> Float[np.ndarray, " n_objectives"] | None:
+        """Hypervolume reference point, in the maximization convention.
+
+        Coordinates are in the order of `Dataset.objectives` columns. Always set for
+        multi-objective problems, and None if a single objective has no coordinate.
+        """
+        coordinates = [spec.reference_point_coordinate for spec in self.objectives]
+        if None in coordinates:
+            return None
+        return np.array(coordinates, dtype=np.float64)
 
     @property
     def n_constraints(self) -> int:
@@ -205,9 +273,8 @@ def metadata_from_bencher(
 
     Raises:
         ValueError: If bo-arena does not support the problem (i.e. it is not purely
-            continuous, does not have exactly one objective, or does not have a fixed
-            dimensionality), or if any of its constraints are invalid (see
-            `ConstraintSpec`).
+            continuous, or does not have a fixed dimensionality), or if its objectives
+            or constraints are invalid (see `ProblemMetadata` and `ConstraintSpec`).
     """
     name = benchmark_metadata.name
     if benchmark_metadata.type != BenchmarkType.PURELY_CONTINUOUS:
@@ -217,13 +284,6 @@ def metadata_from_bencher(
             "problems are currently supported."
         )
         raise ValueError(msg)
-    if len(benchmark_metadata.objectives) != 1:
-        msg = (
-            f"Problem '{name}' has {len(benchmark_metadata.objectives)} objectives, "
-            "but only single-objective problems are currently supported."
-        )
-        raise ValueError(msg)
-
     if not benchmark_metadata.HasField("dimensions"):
         msg = (
             f"Problem '{name}' does not have a fixed dimensionality, but only problems "
@@ -231,6 +291,19 @@ def metadata_from_bencher(
         )
         raise ValueError(msg)
 
+    objectives = tuple(
+        ObjectiveSpec(
+            name=spec.name,
+            # Bencher minimizes, so negate to follow the maximization convention. An
+            # absent coordinate would otherwise be read as 0.0, the protobuf default.
+            reference_point_coordinate=(
+                -spec.reference_point_coordinate
+                if spec.HasField("reference_point_coordinate")
+                else None
+            ),
+        )
+        for spec in benchmark_metadata.objectives
+    )
     constraints = tuple(
         ConstraintSpec(
             name=spec.name,
@@ -258,6 +331,7 @@ def metadata_from_bencher(
             upper_bounds=np.ones(input_dim),
         ),
         stochastic=benchmark_metadata.stochastic,
+        objectives=objectives,
         constraints=constraints,
     )
 

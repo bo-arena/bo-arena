@@ -51,6 +51,9 @@ class Arena:
     "best observation" is the best feasible observation, and is NaN until a feasible
     point has been observed.
 
+    For multi-objective problems (see `ProblemMetadata.objectives`), there is no single
+    best observation, so only the value of each objective is logged.
+
     Args:
         problem: The problem to run.
         agent: The BO agent to use for optimization.
@@ -66,8 +69,8 @@ class Arena:
     Raises:
         TypeError: If the problem's input space is not a `ContinuousInputSpace`.
         ValueError: If the number of initial points or total evaluations is None and
-            the problem has no default for it, or if the problem is constrained but
-            the agent does not support constraints.
+            the problem has no default for it, or if the problem is constrained or
+            multi-objective but the agent does not support this.
     """
 
     def __init__(
@@ -120,12 +123,20 @@ class Arena:
             )
             raise ValueError(msg)
 
+        self.multi_objective = problem.metadata.n_objectives > 1
+        if self.multi_objective and not agent.supports_multi_objective:
+            msg = (
+                f"Problem '{problem}' has {problem.metadata.n_objectives} objectives, "
+                f"but agent '{agent}' does not support multi-objective problems."
+            )
+            raise ValueError(msg)
+
         self.batch_size = batch_size
         self.logger = logger
         self.wandb_run = wandb_run
         self.observed_data = Dataset(
             X=np.empty((0, self.problem.metadata.input_dim), dtype=np.float64),
-            objectives=np.empty((0, 1), dtype=np.float64),
+            objectives=np.empty((0, problem.metadata.n_objectives), dtype=np.float64),
             constraints={
                 name: np.empty(0, dtype=np.float64)
                 for name in self.problem.metadata.constraint_names
@@ -144,18 +155,8 @@ class Arena:
         Returns:
             Dataset containing the evaluated points and their objective and
             (optionally) constraint values.
-
-        Raises:
-            ValueError: If the problem returns more than one objective, as
-                multi-objective problems are not yet supported.
         """
         data = self.problem.evaluate_points(points, seeds)
-        if data.n_objectives != 1:
-            msg = (
-                f"Problem '{self.problem}' returned {data.n_objectives} objectives, "
-                "but only single-objective problems are currently supported."
-            )
-            raise ValueError(msg)
         return Dataset(
             X=data.X.astype(np.float64),
             objectives=data.objectives.astype(np.float64),
@@ -207,7 +208,6 @@ class Arena:
         start: int,
         batch_index: int,
         feasible: Bool[np.ndarray, " N"],
-        best_feasible_obs_so_far: Float[np.ndarray, " N"],
         times: dict[str, float] | None = None,
     ) -> None:
         """Log each observed point from index `start` onwards to WandB.
@@ -217,22 +217,33 @@ class Arena:
             batch_index: Index of the batch the points belong to (0 for the initial
                 points).
             feasible: Mask that is True for observed points satisfying all constraints.
-            best_feasible_obs_so_far: Running best feasible observation (see
-                `running_best_feasible`).
             times: (Optional) wall-clock times (seconds) to log with each point.
         """
+        if not self.multi_objective:
+            best_feasible_obs_so_far = running_best_feasible(
+                self.observed_data.objectives[:, 0], feasible
+            )
         for iter in range(start, self.observed_data.n):
-            obs_val = float(self.observed_data.objectives[iter, 0])
-            best_obs_val = float(best_feasible_obs_so_far[iter])
-            is_best_obs = bool(feasible[iter]) and obs_val == best_obs_val
             log_entry = {
                 "batch_index": batch_index,
                 "iteration": iter,
-                "observation": obs_val,
-                "best_observation": best_obs_val,
-                "is_best_observation": is_best_obs,
                 **(times or {}),
             }
+            if self.multi_objective:
+                for name, value in zip(
+                    self.problem.metadata.objective_names,
+                    self.observed_data.objectives[iter],
+                    strict=True,
+                ):
+                    log_entry[f"objective/{name}"] = float(value)
+            else:
+                obs_val = float(self.observed_data.objectives[iter, 0])
+                best_obs_val = float(best_feasible_obs_so_far[iter])
+                log_entry["observation"] = obs_val
+                log_entry["best_observation"] = best_obs_val
+                log_entry["is_best_observation"] = (
+                    bool(feasible[iter]) and obs_val == best_obs_val
+                )
             if self.constrained:
                 log_entry["is_feasible"] = bool(feasible[iter])
                 for name, values in self.observed_data.constraints.items():
@@ -248,8 +259,9 @@ class Arena:
            the problem, and providing the observations back to the agent.
 
         If a logger is provided, logs information about each iteration, including
-        the number of evaluations, times taken for each step, and the best observation
-        so far. If a WandB run is provided, logs detailed metrics for each evaluation.
+        the number of evaluations, times taken for each step, and (for single-objective
+        problems) the best observation so far. If a WandB run is provided, logs detailed
+        metrics for each evaluation.
 
         Seed derivation uses a tree structure rather than a chain. The master key is
         split into an init branch, a loop branch and an evaluation branch. Since
@@ -298,7 +310,6 @@ class Arena:
         eval_seeds = eval_key.generate_state(initial_points.shape[0])
         initial_data = self._evaluate(initial_points, eval_seeds)
         self.observed_data = self.observed_data + initial_data
-        initial_observations = initial_data.objectives[:, 0]
         seed_everything(generate_seed(global_tell_init_key))
         seed = generate_seed(tell_init_key)
         self.agent.tell_initial_data(self._to_unit(self.observed_data), seed)
@@ -309,14 +320,13 @@ class Arena:
             "best feasible observation" if self.constrained else "best observation"
         )
         initial_feasible = is_feasible(initial_data, self.constraint_specs)
-        initial_best_feasible_obs_so_far = running_best_feasible(
-            initial_observations, initial_feasible
-        )
         if self.logger is not None:
-            message = (
-                f"Initial points evaluated: {self.n_initial_points}\n"
-                f"Initial {best_label}: {float(initial_best_feasible_obs_so_far[-1]):.4f}"  # ruff: ignore[line-too-long]
-            )
+            message = f"Initial points evaluated: {self.n_initial_points}"
+            if not self.multi_objective:
+                initial_best = running_best_feasible(
+                    initial_data.objectives[:, 0], initial_feasible
+                )[-1]
+                message += f"\nInitial {best_label}: {float(initial_best):.4f}"
             if self.constrained:
                 message += (
                     "\nInitial feasible points: "
@@ -329,7 +339,6 @@ class Arena:
                 start=0,
                 batch_index=0,
                 feasible=initial_feasible,
-                best_feasible_obs_so_far=initial_best_feasible_obs_so_far,
             )
 
         # Run core BO loop. Uses a while loop rather than a fixed iteration count
@@ -390,28 +399,32 @@ class Arena:
             # Log iteration info (note, only logs info about the entire batch, not
             # individual points).
             actual_batch_size = new_points.shape[0]
-            observations = self.observed_data.objectives[:, 0]
             feasible = is_feasible(self.observed_data, self.constraint_specs)
-            best_feasible_obs_so_far = running_best_feasible(observations, feasible)
             if self.logger is not None:
-                best_before_batch = best_feasible_obs_so_far[-actual_batch_size - 1]
-                best_after_batch = best_feasible_obs_so_far[-1]
-                new_best_in_batch = bool(
-                    not np.isnan(best_after_batch)
-                    and (
-                        np.isnan(best_before_batch)
-                        or best_after_batch > best_before_batch
-                    )
-                )
                 message = (
                     f"BO loop iteration {batch_idx + 1}:\n"
                     f"  Total evaluations: {self.observed_data.n}\n"
                     f"  Ask time: {ask_time:.4f}s\n"
                     f"  Eval time: {eval_time:.4f}s\n"
-                    f"  Tell time: {tell_time:.4f}s\n"
-                    f"  {best_label.capitalize()}: {float(best_after_batch):.4f}\n"
-                    f"  New {best_label} in current batch: {new_best_in_batch}"
+                    f"  Tell time: {tell_time:.4f}s"
                 )
+                if not self.multi_objective:
+                    best_feasible_obs_so_far = running_best_feasible(
+                        self.observed_data.objectives[:, 0], feasible
+                    )
+                    best_before_batch = best_feasible_obs_so_far[-actual_batch_size - 1]
+                    best_after_batch = best_feasible_obs_so_far[-1]
+                    new_best_in_batch = bool(
+                        not np.isnan(best_after_batch)
+                        and (
+                            np.isnan(best_before_batch)
+                            or best_after_batch > best_before_batch
+                        )
+                    )
+                    message += (
+                        f"\n  {best_label.capitalize()}: {float(best_after_batch):.4f}"
+                        f"\n  New {best_label} in current batch: {new_best_in_batch}"
+                    )
                 if self.constrained:
                     n_feasible_in_batch = int(feasible[-actual_batch_size:].sum())
                     message += (
@@ -428,7 +441,6 @@ class Arena:
                     start=self.observed_data.n - actual_batch_size,
                     batch_index=batch_idx + 1,
                     feasible=feasible,
-                    best_feasible_obs_so_far=best_feasible_obs_so_far,
                     times={
                         "ask_time": ask_time,
                         "eval_time": eval_time,

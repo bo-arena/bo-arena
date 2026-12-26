@@ -48,7 +48,8 @@ class Problem:
 
         Returns:
             Dataset containing the evaluated points and their objective and
-            (optionally) constraint values.
+            (optionally) constraint values. The columns of `Dataset.objectives` must
+            be in the order of `ProblemMetadata.objectives`.
         """
         msg = "This method should be implemented by subclasses."
         raise NotImplementedError(msg)
@@ -118,7 +119,10 @@ class BencherProblem(Problem):
                 random_seed=int(seeds[i]) if seeds is not None else None,
             )
             # Turn minimization into maximization for BoTorch.
-            objectives.append([-objective.value for objective in result.objectives])
+            values = {
+                objective.name: -objective.value for objective in result.objectives
+            }
+            objectives.append([values[name] for name in self.metadata.objective_names])
             for constraint in result.constraints:
                 constraints[constraint.name].append(constraint.value)
         return Dataset(

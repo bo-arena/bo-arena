@@ -44,7 +44,6 @@ def _benchmark_metadata(
     name: str = "problem",
     dimensions: int | None = 3,
     benchmark_type: int = BenchmarkType.PURELY_CONTINUOUS,
-    n_objectives: int = 1,
     constraints: tuple[BencherConstraintSpec, ...] = (),
     *,
     stochastic: bool = False,
@@ -53,7 +52,7 @@ def _benchmark_metadata(
         name=name,
         dimensions=dimensions,
         type=benchmark_type,
-        objectives=[ObjectiveSpec(name=f"f{i}") for i in range(n_objectives)],
+        objectives=[ObjectiveSpec(name="f0")],
         constraints=constraints,
         stochastic=stochastic,
     )
@@ -146,7 +145,6 @@ def test_problem_without_default_budget(bencher_port: int) -> None:
             _benchmark_metadata(benchmark_type=BenchmarkType.PURELY_BINARY),
             "PURELY_BINARY",
         ),
-        (_benchmark_metadata(n_objectives=2), "2 objectives"),
         (_benchmark_metadata(dimensions=None), "dimensionality"),
     ],
 )
