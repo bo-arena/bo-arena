@@ -12,6 +12,9 @@ from .ask_tell_agent import AskTellAgent
 class Random(AskTellAgent):
     """Random agent that samples points uniformly at random from the input space."""
 
+    supports_constraints = True
+    supports_multi_objective = True
+
     def __init__(self, problem_metadata: ProblemMetadata, **kwargs: object) -> None:  # ruff: ignore[unused-method-argument]
         """Initialize the random agent.
 

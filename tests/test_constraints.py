@@ -65,9 +65,7 @@ class _ConstrainedToy(Problem):
 
 
 class _RecordingAgent(Random):
-    """Random agent that supports constraints and records the data it is told."""
-
-    supports_constraints = True
+    """Random agent that records the data it is told."""
 
     def __init__(self, problem_metadata: ProblemMetadata, **kwargs: object) -> None:
         super().__init__(problem_metadata, **kwargs)
@@ -78,6 +76,10 @@ class _RecordingAgent(Random):
 
     def tell_initial_data(self, data: Dataset, seed: int) -> None:  # ruff: ignore[unused-method-argument]
         self.told.append(data)
+
+
+class _UnconstrainedAgent(Random):
+    supports_constraints = False
 
 
 @pytest.mark.parametrize(("lower", "upper"), [(None, None), (1.0, 0.0)])
@@ -194,7 +196,7 @@ def test_unconstrained_agent_rejected_on_constrained_problem() -> None:
     with pytest.raises(ValueError, match="does not support constraints"):
         Arena(
             problem=problem,
-            agent=Random(problem_metadata=problem.metadata),
+            agent=_UnconstrainedAgent(problem_metadata=problem.metadata),
             seed=0,
             batch_size=2,
         )
@@ -223,7 +225,7 @@ class _FakeBencherClient:
 
     def evaluate_point(self, **kwargs: object) -> EvaluationResult:  # ruff: ignore[unused-method-argument]
         return EvaluationResult(
-            objectives=[ObjectiveValue(name="f", value=2.0)],
+            objectives=[ObjectiveValue(name="f0", value=2.0)],
             constraints=self.constraints,
         )
 

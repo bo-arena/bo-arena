@@ -220,6 +220,13 @@ def main() -> None:  # ruff: ignore[too-many-statements]
         "agent": agent_name,
         "input_dim": metadata.input_dim,
         "stochastic": metadata.stochastic,
+        "objectives": [
+            {
+                "name": spec.name,
+                "reference_point_coordinate": spec.reference_point_coordinate,
+            }
+            for spec in metadata.objectives
+        ],
         "constraints": [
             {
                 "name": spec.name,
@@ -291,7 +298,7 @@ def main() -> None:  # ruff: ignore[too-many-statements]
 
     # Save results
     np.save(xs_file, result.observed_data.X)
-    np.save(ys_file, result.observed_data.objectives[:, 0])
+    np.save(ys_file, result.observed_data.objectives)
     if metadata.n_constraints > 0:
         np.savez(cs_file, **result.observed_data.constraints)
     np.savez(

@@ -102,11 +102,25 @@ def _load_run_ys(
 
     Returns:
         A 1D array of shape (n_evals,), or None if the run is not in the source.
+
+    Raises:
+        ValueError: If the run is on a multi-objective problem.
     """
     if results_source.suffix == ".csv":
         return _load_csv_runs(results_source).get((problem, agent, seed))
     path = results_source / problem / agent / f"seed_{seed}_ys.npy"
-    return np.load(path) if path.exists() else None
+    if not path.exists():
+        return None
+    ys = np.load(path)
+    if ys.ndim == 1:  # Saved before v2.0.0.
+        return ys
+    if ys.shape[1] != 1:
+        msg = (
+            f"{path} has {ys.shape[1]} objectives, but only single-objective results "
+            "can be plotted."
+        )
+        raise ValueError(msg)
+    return ys[:, 0]
 
 
 def _load_cum_max_stats(
